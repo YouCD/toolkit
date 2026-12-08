@@ -48,8 +48,7 @@ func GetHostIPByIndex(cidr string, index int) net.IP {
 func CIDR2IPNetworkMask(cidr string) (string, string, error) {
 	ipAddrObjStr := ipaddr.NewIPAddressString(cidr)
 	if !ipAddrObjStr.IsValid() {
-		//nolint:err113
-		return "", "", fmt.Errorf("invalid cidr")
+		return "", "", ErrInvalidCIDR
 	}
 
 	ipAddrObj := ipAddrObjStr.GetAddress()

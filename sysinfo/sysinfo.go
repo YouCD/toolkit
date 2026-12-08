@@ -56,7 +56,7 @@ func SysInfo(ctx context.Context, skipDiskPerformance bool, installDirs []string
 		stat, err := os.Stat(dir)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
-				err = os.MkdirAll(dir, 755)
+				err = os.MkdirAll(dir, 0o755) // #nosec G301 // 业务要求: 安装目录权限必须为 0755
 				if err != nil {
 					errs = append(errs, ErrMkDirInstallDir)
 				}

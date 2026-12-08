@@ -12,7 +12,7 @@ import (
 	"github.com/youcd/toolkit/log"
 )
 
-func Test_sse(t *testing.T) {
+func Test_sse(_ *testing.T) {
 	buffer := bytes.NewBuffer(make([]byte, 1024))
 	log.InitBuffer(buffer)
 	log.WithCtx(context.Background()).Infof("hello")
@@ -33,14 +33,14 @@ func Test_sse(t *testing.T) {
 			// io.C
 			// fmt.Println("内容：  ", string(log.LogBuffer))
 			line, err := buffer.ReadString('\n')
-			if err != nil && !errors.Is(io.EOF, err) {
+			if err != nil && !errors.Is(err, io.EOF) {
 				log.WithCtx(context.Background()).Errorf("read error: %s", err)
 			}
 			msgChan <- line
 
-			//n, err := log.LogBuffer.Read(msgChanBy)
-			//msgChan <- string(msgChanBy[:n])
-			//if err != nil && errors.Is(io.EOF, err) {
+			// n, err := log.LogBuffer.Read(msgChanBy)
+			// msgChan <- string(msgChanBy[:n])
+			// if err != nil && errors.Is(io.EOF, err) {
 			//	if errors.Is(io.EOF, err) {
 			//		continue
 			//	}

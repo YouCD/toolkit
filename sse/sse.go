@@ -50,7 +50,7 @@ func Sse(msg chan string, uri, streamID string, l net.Listener) {
 			})
 		}
 	}()
-	//nolint:gosec
+	//nolint:gosec // SSE 长连接服务需保持连接不超时断开, 仅监听内网网卡
 	err := http.Serve(l, mux)
 	if err != nil {
 		panic(err)
@@ -69,6 +69,6 @@ func NewNetListen(ctx context.Context, port int) (net.Listener, string, int) {
 	if err != nil {
 		panic(err)
 	}
-	//nolint:forcetypeassert
+	//nolint:forcetypeassert // NewNetListen 以 tcp4 监听, Addr() 必然为 *net.TCPAddr
 	return l, address[0], l.Addr().(*net.TCPAddr).Port
 }

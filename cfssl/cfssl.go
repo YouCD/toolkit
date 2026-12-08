@@ -2,6 +2,7 @@ package cfssl
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"path/filepath"
@@ -32,6 +33,11 @@ var (
 	ServerCSRJson string
 )
 
+var (
+	errCNEmpty = errors.New("CN cannot be empty")
+	errNoHosts = errors.New("at least one host or IP required")
+)
+
 // signerFromConfig
 //
 //	@Description:加载Signer配置
@@ -42,7 +48,7 @@ var (
 //	@return signer.Signer
 //	@return error
 //
-//nolint:ireturn
+//nolint:ireturn // 返回 cfssl 的 *cli.Config 与 signer.Signer 接口是调用方直接使用的类型, 包内无更窄的封装
 func signerFromConfig(caFile, caKeyFile string) (*cli.Config, signer.Signer, error) {
 	conf, err := cfsslConfigStruct.LoadConfig([]byte(CAConfigFileData))
 	if err != nil {
@@ -122,17 +128,24 @@ func Signe(saveDir string, externalIP string, domainName string) (map[string][]b
 
 	writeFiles := make(map[string][]byte)
 
-	//nolint:errchkjson
-	var caConfigData interface{}
-	_ = json.Unmarshal([]byte(CAConfigFileData), &caConfigData)
-	data, _ := json.MarshalIndent(caConfigData, "", "    ")
+	// 证书配置文件: 静态常量必然合法, 出错说明 CAConfigFileData 被改坏
+	var caConfigData any
+	if err := json.Unmarshal([]byte(CAConfigFileData), &caConfigData); err != nil {
+		return nil, fmt.Errorf("解析CA配置,err:%w", err)
+	}
+	data, err := json.MarshalIndent(caConfigData, "", "    ")
+	if err != nil {
+		return nil, fmt.Errorf("序列化CA配置,err:%w", err)
+	}
 	writeFiles[CAConfigFile] = data
 
 	writeFiles[Server] = cert
 	writeFiles[ServerKey] = key
 	writeFiles[ServerCSR] = csrBytes
-	//nolint:errchkjson
-	bytes, _ := json.MarshalIndent(req, "", "    ")
+	bytes, err := json.MarshalIndent(req, "", "    ")
+	if err != nil {
+		return nil, fmt.Errorf("序列化CSR,err:%w", err)
+	}
 
 	writeFiles[ServerCSRJson] = bytes
 	for fileName, data := range writeFiles {
@@ -199,10 +212,10 @@ func newCSRReq(externalIP string, externalDomainName string) (csr.CertificateReq
 // 验证 CSR 请求
 func validateCSRRequest(req *csr.CertificateRequest) error {
 	if req.CN == "" {
-		return fmt.Errorf("CN cannot be empty")
+		return errCNEmpty
 	}
 	if len(req.Hosts) == 0 {
-		return fmt.Errorf("at least one host or IP required")
+		return errNoHosts
 	}
 	return nil
 }

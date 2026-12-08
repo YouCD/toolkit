@@ -7,7 +7,7 @@ import (
 	"github.com/youcd/toolkit/sysinfo/types"
 )
 
-func Test_getSelinux(t *testing.T) {
+func Test_getSelinux(_ *testing.T) {
 	h := new(types.Host)
 	getSelinux(h)
 	fmt.Println(h.Selinux)

@@ -13,6 +13,8 @@ func TestNetplan_SetNetWork(t *testing.T) {
 
 	err := netplan.SetNetWork(context.Background(), []string{"192.168.111.9/89"}, []string{"8.8.8.8"}, "192.168.110.1", "ens160")
 	if err != nil {
-		netplan.Rollback(context.Background())
+		if rbErr := netplan.Rollback(context.Background()); rbErr != nil {
+			t.Error(rbErr)
+		}
 	}
 }

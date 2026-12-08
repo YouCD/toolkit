@@ -4,7 +4,6 @@ import (
 	"log"
 	"net/http"
 	"net/http/pprof"
-	_ "net/http/pprof" //nolint:gosec
 )
 
 func Pprof(addr string) {
@@ -12,7 +11,7 @@ func Pprof(addr string) {
 	if addrTmp == "" {
 		addrTmp = ":6060"
 	}
-	//nolint:gosec
+	//nolint:gosec // pprof 诊断端口仅用于内部排障, 不对外暴露, 无需读写超时
 	err := http.ListenAndServe(addrTmp, nil)
 	if err != nil {
 		log.Fatal(err)

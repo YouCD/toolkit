@@ -5,17 +5,17 @@ import (
 	"testing"
 )
 
-func TestSetLogLevel(t *testing.T) {
+func TestSetLogLevel(_ *testing.T) {
 	cfg := &Config{
 		Stdout: true,
-		//LumberjackCfg: &lumberjack.Logger{
-		//	Filename:   "/tmp/log/log.log",
-		//	MaxSize:    1,
-		//	MaxBackups: 5,
-		//	MaxAge:     30,
-		//	Compress:   true,
-		//	LocalTime:  true,
-		//},
+		// LumberjackCfg: &lumberjack.Logger{
+		// 	Filename:   "/tmp/log/log.log",
+		// 	MaxSize:    1,
+		// 	MaxBackups: 5,
+		// 	MaxAge:     30,
+		// 	Compress:   true,
+		// 	LocalTime:  true,
+		// },
 	}
 	Init(cfg)
 	WithCtx(context.Background()).Info("Info")

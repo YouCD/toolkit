@@ -25,11 +25,8 @@ func Bash(ctx context.Context, cmd string) (string, int) {
 	command.Env = append(command.Environ(), "LANG=en_US.utf8", "LANGUAGE=en_US.utf8")
 	output, err := command.CombinedOutput()
 	if err != nil {
-		//nolint:errorlint
-		if ins, ok := err.(*exec.ExitError); ok {
-			out := string(output)
-			exitCode := ins.ExitCode()
-			return out, exitCode
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			return string(output), exitErr.ExitCode()
 		}
 		return err.Error(), 1
 	}
@@ -45,11 +42,8 @@ func BashFormat(ctx context.Context, format string, a ...any) (string, int) {
 	command.Env = append(command.Environ(), "LANG=en_US.utf8", "LANGUAGE=en_US.utf8")
 	output, err := command.CombinedOutput()
 	if err != nil {
-		//nolint:errorlint
-		if ins, ok := err.(*exec.ExitError); ok {
-			out := string(output)
-			exitCode := ins.ExitCode()
-			return out, exitCode
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			return string(output), exitErr.ExitCode()
 		}
 		return err.Error(), 1
 	}
@@ -64,20 +58,17 @@ func BashFormat(ctx context.Context, format string, a ...any) (string, int) {
 //	@return out
 //	@return exitCode
 func BashWithWorkDir(ctx context.Context, cmd, dir string) (string, int) {
-	err := os.MkdirAll(dir, 0o755)
+	err := os.MkdirAll(dir, 0o755) // #nosec G301 // 业务要求: 工作目录权限必须为 0755
 	if err != nil {
-		return fmt.Sprintf("工作目录创建失败:%s", dir), 1
+		return "工作目录创建失败:" + dir, 1
 	}
 	command := exec.CommandContext(ctx, "bash", "-c", cmd)
 	command.Dir = dir
 	command.Env = append(command.Environ(), "LANG=en_US.utf8", "LANGUAGE=en_US.utf8")
 	output, err := command.CombinedOutput()
 	if err != nil {
-		//nolint:errorlint
-		if ins, ok := err.(*exec.ExitError); ok {
-			out := string(output)
-			exitCode := ins.ExitCode()
-			return out, exitCode
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			return string(output), exitErr.ExitCode()
 		}
 		return err.Error(), 1
 	}

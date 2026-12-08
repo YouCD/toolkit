@@ -111,7 +111,7 @@ func (b *Bar) Success(success string) {
 func (b *Bar) StopStartBar(barName string) {
 	value, ok := b.barMap.Load(barName)
 	if ok {
-		//nolint:forcetypeassert
+		//nolint:forcetypeassert // barMap 中只会存入 *pterm.SpinnerPrinter
 		_ = value.(*pterm.SpinnerPrinter).Stop()
 		return
 	}
@@ -122,11 +122,10 @@ func (b *Bar) StopStartBar(barName string) {
 //	@Description: 停止 bar
 //	@receiver b
 //
-//nolint:forcetypeassert
+//nolint:forcetypeassert // event 中只会存入 State 值, mapLoad 只会返回 *pterm.SpinnerPrinter
 func (b *Bar) Stop() {
 	msg := make([]string, 0)
-	//nolint:modernize
-	b.event.Range(func(key, value interface{}) bool {
+	b.event.Range(func(key, value any) bool {
 		if value == StateFail {
 			msg = append(msg, fmt.Sprintf("%s:%s", key.(string), value))
 		}
@@ -191,13 +190,13 @@ func (b *Bar) run() {
 	once.Do(func() {
 		b.Info(b.name)
 	})
-	start, _ := pterm.DefaultSpinner.WithWriter(b.multiBar.Writer).Start(fmt.Sprintf("%s...", b.name))
+	start, _ := pterm.DefaultSpinner.WithWriter(b.multiBar.Writer).Start(b.name + "...")
 
 	_, _ = b.multiBar.Start()
 	b.barMap.Store(b.name, start)
 }
 
-//nolint:forcetypeassert
+//nolint:forcetypeassert // barMap 中只会存入 *pterm.SpinnerPrinter
 func (b *Bar) mapLoad(name string) *pterm.SpinnerPrinter {
 	value, ok := b.barMap.Load(name)
 	if !ok {

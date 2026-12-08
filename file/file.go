@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -23,12 +24,12 @@ import (
 func Write(fileData []byte, filePath string, perm os.FileMode) error {
 	base := path.Dir(filePath)
 	if base != "" {
-		err := os.MkdirAll(base, 0o755)
+		err := os.MkdirAll(base, 0o755) // #nosec G301 // 业务要求: 目录权限必须为 0755
 		if err != nil {
 			return fmt.Errorf("创建文件夹 %s failed: %w", base, err)
 		}
 	}
-	//nolint:wrapcheck
+	//nolint:wrapcheck // 直接返回 os.WriteFile 原始错误, 调用方按 os 错误处理
 	return os.WriteFile(filePath, fileData, perm)
 }
 
@@ -64,7 +65,7 @@ func WatchFS(ctx context.Context, watchSir, target string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("监听文件夹失败: %w", err)
 	}
-	defer watcher.Close()
+	defer func() { _ = watcher.Close() }()
 
 	done := make(chan bool)
 	go func() {
@@ -161,11 +162,11 @@ func Copy(src, dest string) error {
 	if err != nil {
 		return fmt.Errorf("打开源文件失败: %w", err)
 	}
-	defer srcFile.Close()
+	defer func() { _ = srcFile.Close() }()
 
 	// 创建目标文件夹
 	destFolder := filepath.Dir(dest)
-	err = os.MkdirAll(destFolder, os.ModePerm)
+	err = os.MkdirAll(destFolder, os.ModePerm) // #nosec G301 // 业务要求: 保持源目录权限 0777 语义
 	if err != nil {
 		return fmt.Errorf("创建目标文件夹失败,src:%s,dest:%s,err: %w", src, dest, err)
 	}
@@ -180,7 +181,6 @@ func Copy(src, dest string) error {
 	if err != nil {
 		return fmt.Errorf("创建目标文件失败,src:%s,dest:%s,err: %w", src, dest, err)
 	}
-	defer destFile.Close()
 
 	// 使用缓冲区进行分块拷贝
 	buffer := make([]byte, 8192)
@@ -188,8 +188,7 @@ func Copy(src, dest string) error {
 		// 从源文件读取数据到缓冲区
 		bytesRead, err := srcFile.Read(buffer)
 		if err != nil {
-			//nolint:errorlint
-			if err == io.EOF {
+			if errors.Is(err, io.EOF) {
 				break // 文件读取完毕
 			}
 			return fmt.Errorf("读取文件失败: %w", err)
@@ -210,6 +209,10 @@ func Copy(src, dest string) error {
 	err = destFile.Chmod(stat.Mode())
 	if err != nil {
 		return fmt.Errorf("修改文件权限失败: %w", err)
+	}
+	// 写路径: Close 错误必须显式处理
+	if err = destFile.Close(); err != nil {
+		return fmt.Errorf("关闭文件失败: %w", err)
 	}
 
 	return nil
@@ -406,14 +409,17 @@ func FromDataDir(targetDir, fileOrDir string) string {
 //	@param gid
 //	@return error
 func ChownAllFile(dir string, uid, gid int) error {
-	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+	// 用 os.Root + fs.WalkDir 避免 Walk 回调中拼接路径的符号链接 TOCTOU 竞态
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("打开目录失败: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	err = fs.WalkDir(root.FS(), ".", func(name string, _ fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if info == nil {
-			return nil
-		}
-		return os.Chown(path, uid, gid)
+		return root.Chown(name, uid, gid)
 	})
 	if err != nil {
 		return fmt.Errorf("修改权限失败: %w", err)

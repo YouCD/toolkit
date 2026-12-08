@@ -88,6 +88,7 @@ func (c ConfigEdit) EditConfig(ctx context.Context, verify verifyFunc) error {
 	}
 
 	// 6. 校验成功写入新的配置内容
+	//nolint:gosec // filePath 为 NewConfigEdit 入参, 库不引入额外遍历风险
 	err = os.WriteFile(c.filePath, byteData, c.configData.fileInfo.Mode())
 	if err != nil {
 		return fmt.Errorf("写入配置文件出错:%w", err)
@@ -114,10 +115,10 @@ func (c ConfigEdit) openFileInEditor(ctx context.Context, filename string) error
 		return fmt.Errorf("editor not found:%w", err)
 	}
 
-	cmd := exec.CommandContext(ctx, executable, filename)
+	cmd := exec.CommandContext(ctx, executable, filename) //nolint:gosec // executable 经 LookPath 解析的绝对路径, filename 为本函数创建的临时文件
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	//nolint:wrapcheck
+	//nolint:wrapcheck // 直接透传编辑器退出错误, 调用方按编辑失败处理
 	return cmd.Run()
 }

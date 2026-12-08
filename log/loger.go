@@ -32,6 +32,12 @@ var (
 
 var lumberjackLogger *lumberjack.Logger
 
+// ctxKey 是 context 键的私有类型, 避免与外部包的 string/int 键冲突
+type ctxKey string
+
+// requestIDKey 是 request_id 的 context 键
+const requestIDKey ctxKey = "request_id"
+
 func LoggerIsNil() bool {
 	return logger == nil
 }
@@ -161,7 +167,7 @@ func WithCtx(ctx context.Context) *zap.SugaredLogger {
 	}
 
 	// 3. 提取 request_id
-	if requestId, ok := ctx.Value("request_id").(string); ok && requestId != "" {
+	if requestId, ok := ctx.Value(requestIDKey).(string); ok && requestId != "" {
 		return base.With("request_id", requestId)
 	}
 
@@ -169,7 +175,7 @@ func WithCtx(ctx context.Context) *zap.SugaredLogger {
 }
 
 func SetRequestId(ctx context.Context) context.Context {
-	ctx = context.WithValue(ctx, "request_id", uuid.New().String())
+	ctx = context.WithValue(ctx, requestIDKey, uuid.New().String())
 	return ctx
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,17 +65,17 @@ func (l *ZapGormLogger) LogMode(level ormogger.LogLevel) ormogger.Interface {
 }
 
 // Info 实现 Info
-func (l *ZapGormLogger) Info(ctx context.Context, msg string, data ...interface{}) {
+func (l *ZapGormLogger) Info(ctx context.Context, msg string, data ...any) {
 	WithCtx(ctx).Infof(msg, data...)
 }
 
 // Warn 实现 Warn
-func (l *ZapGormLogger) Warn(ctx context.Context, msg string, data ...interface{}) {
+func (l *ZapGormLogger) Warn(ctx context.Context, msg string, data ...any) {
 	WithCtx(ctx).Infof(msg, data...)
 }
 
 // Error 实现 Error
-func (l *ZapGormLogger) Error(ctx context.Context, msg string, data ...interface{}) {
+func (l *ZapGormLogger) Error(ctx context.Context, msg string, data ...any) {
 	WithCtx(ctx).Errorf(msg, data...)
 }
 
@@ -89,7 +90,6 @@ func getBusinessCaller() (string, int) {
 			!strings.Contains(frame.File, "runtime/") &&
 			!strings.Contains(frame.File, "zap") &&
 			!strings.Contains(frame.File, "gorm_logger.go") {
-
 			// 提取短路径：只保留最后两个目录和文件名
 			shortPath := extractShortPath(frame.File)
 			return shortPath, frame.Line
@@ -113,13 +113,18 @@ func extractShortPath(fullPath string) string {
 	}
 
 	// 查找关键目录如 internal, pkg, cmd 等
-	for i := len(parts) - 1; i >= 0; i-- {
-		if parts[i] == "internal" || parts[i] == "pkg" || parts[i] == "cmd" || parts[i] == "api" {
+	var shortPath string
+	found := false
+	for i, v := range slices.Backward(parts) {
+		if (v == "internal" || v == "pkg" || v == "cmd" || v == "api") && i+1 < len(parts) {
 			// 返回从关键目录的下一级开始的路径（跳过关键目录本身）
-			if i+1 < len(parts) {
-				return strings.Join(parts[i+1:], "/")
-			}
+			shortPath = strings.Join(parts[i+1:], "/")
+			found = true
+			break
 		}
+	}
+	if found {
+		return shortPath
 	}
 
 	// 如果没有找到关键目录，返回最后2个部分
@@ -190,7 +195,7 @@ func (l *ZapGormLogger) Trace(ctx context.Context, begin time.Time, fc func() (s
 
 	// 保留 request_id 上下文
 	if ctx != nil {
-		if requestId, ok := ctx.Value("request_id").(string); ok && requestId != "" {
+		if requestId, ok := ctx.Value(requestIDKey).(string); ok && requestId != "" {
 			logLogger = logLogger.With("request_id", requestId)
 		}
 	}

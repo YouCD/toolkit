@@ -78,7 +78,7 @@ func (c *Config) Enter(ctx context.Context) error {
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	//nolint:wrapcheck
+	//nolint:wrapcheck // 直接透传进程命名空间进入错误, 调用方按 exec 失败处理
 	return cmd.Run()
 }
 

@@ -22,7 +22,6 @@ import (
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/docker/compose/v5/pkg/compose"
 	"github.com/docker/docker/api/types/container"
-	containerOpt "github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/events"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
@@ -276,7 +275,7 @@ func (d *Docker) ContainerStart(ctx context.Context, containers ...string) error
 //	@return []string
 //	@return error
 func (d *Docker) ContainerList(ctx context.Context) ([]container.Summary, error) {
-	//nolint:wrapcheck
+	//nolint:wrapcheck // 直接透传 client 错误, 调用方已按 docker 错误处理
 	return d.Client.ContainerList(ctx, container.ListOptions{})
 }
 
@@ -518,7 +517,7 @@ func (d *Docker) CreateRegistry(ctx context.Context, imageName, repoPath, hostPo
 		}
 	}
 
-	err := os.MkdirAll(repoPath, 0o755)
+	err := os.MkdirAll(repoPath, 0o755) // #nosec G301 // 业务要求: registry 挂载目录权限必须为 0755
 	if err != nil {
 		return fmt.Errorf("创建挂载目录 error: %w", err)
 	}
@@ -656,7 +655,7 @@ func (d *Docker) NetworkCreate(ctx context.Context, netName, ipCIDR string) erro
 		if errors.Is(err, ipamapi.ErrPoolOverlap) {
 			return ErrDockerNetworkPollExist
 		}
-		return fmt.Errorf("create net %s,err:%s", netName, err.Error()) //nolint
+		return fmt.Errorf("create net %s,err:%w", netName, err)
 	}
 
 	return nil
@@ -700,7 +699,7 @@ func encodedAuth(ref reference.Named, configFile *configfile.ConfigFile) (string
 		return "", fmt.Errorf("get auth config, error: %w", err)
 	}
 
-	buf, err := json.Marshal(authConfig)
+	buf, err := json.Marshal(authConfig) // #nosec G117 // docker 镜像拉取鉴权, password 需随 authConfig 序列化下发
 	if err != nil {
 		return "", fmt.Errorf("marshal auth config, error: %w", err)
 	}
@@ -815,6 +814,144 @@ func (d *Docker) GetDockerBridge(ctx context.Context) (string, error) {
 	return n.IPAM.Config[0].Gateway, nil
 }
 
+// NewContainerExec
+//
+//	@Description: 创建一个容器并执行命令
+//	@receiver d
+//	@param ctx
+//	@param container
+//	@param execCmd
+//	@param image
+//	@param mounts
+//	@param networkingConfig
+//	@return string
+//	@return error
+func (d *Docker) NewContainerExec(ctx context.Context, containerName, execCmd, image string, mounts []mount.Mount, networkingConfig *network.NetworkingConfig) (string, error) {
+	if d.ContainerIsExits(ctx, containerName) {
+		log.WithCtx(ctx).Infof("删除已存在的 %s 容器", containerName)
+		if err := d.ContainerRemove(ctx, containerName); err != nil {
+			log.WithCtx(ctx).Error(err)
+			return "", fmt.Errorf("删除 %s 容器,err:%w", containerName, err)
+		}
+	}
+
+	// 创建容器
+	resp, err := d.Client.ContainerCreate(
+		ctx, &container.Config{
+			Image:        image,
+			Cmd:          []string{"sh", "-c", "exec " + execCmd},
+			AttachStdout: true,
+		},
+		&container.HostConfig{
+			Mounts:     mounts,
+			AutoRemove: true, // 自动删除
+		}, networkingConfig, nil, containerName,
+	)
+	if err != nil {
+		return "", fmt.Errorf("%s 创建 error: %w", containerName, err)
+	}
+
+	err = d.Client.ContainerStart(ctx, resp.ID, container.StartOptions{})
+	if err != nil {
+		return "", fmt.Errorf("启动 %s error: %w", containerName, err)
+	}
+	resultC, errC := d.Client.ContainerWait(ctx, resp.ID, container.WaitConditionNotRunning)
+	select {
+	case err := <-errC:
+		return "", fmt.Errorf("%s启动失败,err:%w", containerName, err)
+	case <-resultC:
+	}
+
+	// 获取容器的输出日志
+	reader, err := d.Client.ContainerLogs(ctx, resp.ID, container.LogsOptions{
+		ShowStdout: true,
+		ShowStderr: true,
+		Follow:     true,
+	})
+	if err != nil {
+		return "", fmt.Errorf("获取 %s 日志 error: %w", containerName, err)
+	}
+
+	defer func() {
+		_ = reader.Close()
+	}()
+
+	var buf bytes.Buffer
+	_, err = io.Copy(&buf, reader)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("获取%s日志 error: %w", containerName, err)
+	}
+
+	return buf.String(), nil
+}
+
+// Exec 执行命令
+func (d *Docker) Exec(ctx context.Context, containerName, cmd string) (string, int, error) {
+	execOpts := container.ExecOptions{
+		AttachStdout: true,
+		AttachStderr: true,
+		Cmd:          []string{"sh", "-c", cmd},
+	}
+	inspect, err := d.Inspect(ctx, containerName)
+	if err != nil {
+		log.WithCtx(ctx).Error(err)
+		return "", 0, fmt.Errorf("inspect() error: %w", err)
+	}
+
+	execID, err := d.Client.ContainerExecCreate(ctx, inspect.ID, execOpts)
+	if err != nil {
+		log.WithCtx(ctx).Error(err)
+		return "", 0, fmt.Errorf("ContainerExecCreate() error: %w", err)
+	}
+
+	// 创建 exec 配置
+	execAttachConfig := container.ExecAttachOptions{
+		Tty: true,
+	}
+
+	// 启动 exec 并获取输出
+	resp, err := d.Client.ContainerExecAttach(ctx, execID.ID, execAttachConfig)
+	if err != nil {
+		return "", 0, fmt.Errorf("ContainerExecAttach() error: %w", err)
+	}
+	defer resp.Close()
+
+	// 读取命令输出
+	output, err := io.ReadAll(resp.Reader)
+	if err != nil {
+		return "", 0, fmt.Errorf("reading output error: %w", err)
+	}
+
+	// 等待命令执行完成并检查结果
+	inspectResp, err := d.Client.ContainerExecInspect(ctx, execID.ID)
+	if err != nil {
+		return "", 0, fmt.Errorf("ContainerExecInspect error: %w", err)
+	}
+
+	return string(output), inspectResp.ExitCode, nil
+}
+
+// SetMountSourcePerm 设置挂载源的权限
+func (d *Docker) SetMountSourcePerm(ctx context.Context, containerName, destination string, fileMode os.FileMode, preSet func(source string, fileMode os.FileMode) error) error {
+	inspect, err := d.Inspect(ctx, containerName)
+	if err != nil {
+		return fmt.Errorf("inspect() error: %w", err)
+	}
+	for _, point := range inspect.Mounts {
+		if point.Destination == destination && point.Type == "bind" {
+			if preSet != nil {
+				if err := preSet(point.Source, fileMode); err != nil {
+					return fmt.Errorf("preSet() error: %w", err)
+				}
+			}
+			if err := os.Chmod(point.Source, fileMode); err != nil {
+				return fmt.Errorf("chmod() error: %w", err)
+			}
+		}
+	}
+	return nil
+}
+
 func (d *Docker) svcInComposeFile(ctx context.Context, file, service string) (*types2.ServiceConfig, bool, error) {
 	projectObj, err := ComposeYamlRead(ctx, file, d.EnvFiles...)
 	if err != nil {
@@ -860,144 +997,6 @@ func (d *Docker) imageLoadFromIOReader(ctx context.Context, input io.Reader) err
 	_, err := d.Client.ImageLoad(ctx, input, client.ImageLoadWithQuiet(true))
 	if err != nil {
 		return fmt.Errorf("加载镜像 error: %w", err)
-	}
-	return nil
-}
-
-// NewContainerExec
-//
-//	@Description: 创建一个容器并执行命令
-//	@receiver d
-//	@param ctx
-//	@param container
-//	@param execCmd
-//	@param image
-//	@param mounts
-//	@param networkingConfig
-//	@return string
-//	@return error
-func (d *Docker) NewContainerExec(ctx context.Context, container, execCmd, image string, mounts []mount.Mount, networkingConfig *network.NetworkingConfig) (string, error) {
-	if d.ContainerIsExits(ctx, container) {
-		log.WithCtx(ctx).Infof("删除已存在的 %s 容器", container)
-		if err := d.ContainerRemove(ctx, container); err != nil {
-			log.WithCtx(ctx).Error(err)
-			return "", fmt.Errorf("删除 %s 容器,err:%w", container, err)
-		}
-	}
-
-	// 创建容器
-	resp, err := d.Client.ContainerCreate(
-		ctx, &containerOpt.Config{
-			Image:        image,
-			Cmd:          []string{"sh", "-c", fmt.Sprintf("exec %s", execCmd)},
-			AttachStdout: true,
-		},
-		&containerOpt.HostConfig{
-			Mounts:     mounts,
-			AutoRemove: true, // 自动删除
-		}, networkingConfig, nil, container,
-	)
-	if err != nil {
-		return "", fmt.Errorf("%s 创建 error: %w", container, err)
-	}
-
-	err = d.Client.ContainerStart(ctx, resp.ID, containerOpt.StartOptions{})
-	if err != nil {
-		return "", fmt.Errorf("启动 %s error: %w", container, err)
-	}
-	resultC, errC := d.Client.ContainerWait(ctx, resp.ID, containerOpt.WaitConditionNotRunning)
-	select {
-	case err := <-errC:
-		return "", fmt.Errorf("%s启动失败,err:%w", container, err)
-	case <-resultC:
-	}
-
-	// 获取容器的输出日志
-	reader, err := d.Client.ContainerLogs(ctx, resp.ID, containerOpt.LogsOptions{
-		ShowStdout: true,
-		ShowStderr: true,
-		Follow:     true,
-	})
-	if err != nil {
-		return "", fmt.Errorf("获取 %s 日志 error: %w", container, err)
-	}
-
-	defer func() {
-		_ = reader.Close()
-	}()
-
-	var buf bytes.Buffer
-	_, err = io.Copy(&buf, reader)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return "", fmt.Errorf("获取%s日志 error: %w", container, err)
-	}
-
-	return buf.String(), nil
-}
-
-// Exec 执行命令
-func (d *Docker) Exec(ctx context.Context, container, cmd string) (string, int, error) {
-	execOpts := containerOpt.ExecOptions{
-		AttachStdout: true,
-		AttachStderr: true,
-		Cmd:          []string{"sh", "-c", cmd},
-	}
-	inspect, err := d.Inspect(ctx, container)
-	if err != nil {
-		log.WithCtx(ctx).Error(err)
-		return "", 0, fmt.Errorf("inspect() error: %w", err)
-	}
-
-	execID, err := d.Client.ContainerExecCreate(ctx, inspect.ID, execOpts)
-	if err != nil {
-		log.WithCtx(ctx).Error(err)
-		return "", 0, fmt.Errorf("ContainerExecCreate() error: %w", err)
-	}
-
-	// 创建 exec 配置
-	execAttachConfig := containerOpt.ExecAttachOptions{
-		Tty: true,
-	}
-
-	// 启动 exec 并获取输出
-	resp, err := d.Client.ContainerExecAttach(ctx, execID.ID, execAttachConfig)
-	if err != nil {
-		return "", 0, fmt.Errorf("ContainerExecAttach() error: %w", err)
-	}
-	defer resp.Close()
-
-	// 读取命令输出
-	output, err := io.ReadAll(resp.Reader)
-	if err != nil {
-		return "", 0, fmt.Errorf("reading output error: %w", err)
-	}
-
-	// 等待命令执行完成并检查结果
-	inspectResp, err := d.Client.ContainerExecInspect(ctx, execID.ID)
-	if err != nil {
-		return "", 0, fmt.Errorf("ContainerExecInspect error: %w", err)
-	}
-
-	return string(output), inspectResp.ExitCode, nil
-}
-
-// SetMountSourcePerm 设置挂载源的权限
-func (d *Docker) SetMountSourcePerm(ctx context.Context, containerName, destination string, fileMode os.FileMode, preSet func(source string, fileMode os.FileMode) error) error {
-	inspect, err := d.Inspect(ctx, containerName)
-	if err != nil {
-		return fmt.Errorf("inspect() error: %w", err)
-	}
-	for _, point := range inspect.Mounts {
-		if point.Destination == destination && point.Type == "bind" {
-			if preSet != nil {
-				if err := preSet(point.Source, fileMode); err != nil {
-					return fmt.Errorf("preSet() error: %w", err)
-				}
-			}
-			if err := os.Chmod(point.Source, fileMode); err != nil {
-				return fmt.Errorf("chmod() error: %w", err)
-			}
-		}
 	}
 	return nil
 }

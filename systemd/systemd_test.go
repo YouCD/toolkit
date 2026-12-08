@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestNewSystemd(t *testing.T) {
+func TestNewSystemd(_ *testing.T) {
 	var (
 		dbusStatusCh  = make(chan ConnectionState)
 		msgChan       = make(chan Msg)

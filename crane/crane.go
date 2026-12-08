@@ -22,6 +22,8 @@ import (
 
 var ErrBadName = errors.New("镜像名称错误")
 
+var ErrImageTagNotFound = errors.New("未找到镜像标签")
+
 var defaultPlatform = v1.Platform{
 	Architecture: "amd64",
 	OS:           "linux",
@@ -255,6 +257,7 @@ func TarballFile2Daemon(tarballFilePath string, renameFunc renameFunc, msgChan c
 
 func pathOpener(path string) tarball.Opener {
 	return func() (io.ReadCloser, error) {
+		//nolint:gosec // path 为调用方传入的本地文件参数, 库本身不引入遍历风险
 		return os.Open(path)
 	}
 }
@@ -273,8 +276,7 @@ func ImageTag(tarballFilePath string) ([]string, error) {
 		}
 		return descriptor.RepoTags, nil
 	}
-	//nolint:err113
-	return nil, errors.New("未找到镜像标签")
+	return nil, ErrImageTagNotFound
 }
 
 // CountImagesFromTarballFile 获取 tarball 文件中的镜像数量
@@ -296,7 +298,7 @@ func LoadImageFromRemote(ctx context.Context, username, password, image string) 
 	// 创建一个自定义的Transport，并禁用证书验证
 	tr := &http.Transport{
 		TLSClientConfig: &tls.Config{
-			//nolint:gosec
+			//nolint:gosec // 内网私有镜像仓库使用自签名证书, 需要跳过校验
 			InsecureSkipVerify: true,
 		},
 	}
@@ -310,7 +312,7 @@ func LoadImageFromRemote(ctx context.Context, username, password, image string) 
 	if err != nil {
 		return fmt.Errorf("错误：无法从远程仓库下载镜像,err: %w", err)
 	}
-	//nolint:forcetypeassert
+	//nolint:forcetypeassert // LoadImageFromRemote 的入参约定为带 tag 的镜像引用
 	tag := sourceImageRef.(name.Tag)
 	_, err = daemon.Write(tag, remoteImg)
 	if err != nil {

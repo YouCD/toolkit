@@ -50,7 +50,7 @@ func NewGit(sshURLOrHTTPURL, ref string) (*Git, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ssh key error: %w", err)
 	}
-	//nolint:gosec
+	//nolint:gosec // 内网 git 服务器未配置主机密钥校验, 走 ssh 公钥认证
 	publicKeys.HostKeyCallback = cryptoSSH.InsecureIgnoreHostKey()
 
 	return &Git{
@@ -139,7 +139,7 @@ func (g *Git) ReadFile(file string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("g.fs.OpenFile(), err:%w", err)
 	}
-	//nolint:wrapcheck
+	//nolint:wrapcheck // 直接透传文件系统读取错误, 调用方按读取失败处理
 	return io.ReadAll(openFile)
 }
 

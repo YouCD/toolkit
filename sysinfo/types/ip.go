@@ -31,7 +31,7 @@ type (
 //	@return *IP
 //	@return error
 //
-//nolint:gocritic,forbidigo
+//nolint:gocritic,forbidigo // IPStr/SSHPort 命名与外部 API 字段对齐, 且 IP 结构体嵌入 IPType 为既有契约
 func NewIP(IPStr string, SSHPort int) (*IP, error) {
 	// ip 地址 校验
 	ipAddr := ipaddr.NewIPAddressString(IPStr)

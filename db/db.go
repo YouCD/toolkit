@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	// 注册 mysql 驱动: gorm 通过 database/sql 的驱动名 "mysql" 查找驱动, 必须 blank import
 	_ "github.com/go-sql-driver/mysql"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"

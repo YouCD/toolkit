@@ -2,6 +2,7 @@ package net
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -35,7 +36,7 @@ type Bridge struct {
 	} `yaml:"nameservers"`
 	Parameters struct {
 		Stp          bool `yaml:"stp"`
-		ForwardDelay int  `yaml:"forward-delay"` //nolint
+		ForwardDelay int  `yaml:"forward-delay"`
 	} `yaml:"parameters"`
 	Dhcp4 string `yaml:"dhcp4,omitempty"`
 	Dhcp6 string `yaml:"dhcp6,omitempty"`
@@ -79,6 +80,7 @@ func (n *Netplan) Rollback(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read backupFile error: %w", err)
 	}
+	//nolint:gosec // ConfigFile 为 NewNetplan 入参指定的 netplan 配置路径, 库不引入遍历风险
 	err = os.WriteFile(n.ConfigFile, readFile, 0o644)
 	if err != nil {
 		return fmt.Errorf("write file error: %w", err)
@@ -179,11 +181,8 @@ func bash(ctx context.Context, cmdStr string) error {
 	command.Env = append(command.Environ(), "LANG=en_US.utf8", "LANGUAGE=en_US.utf8")
 	output, err := command.CombinedOutput()
 	if err != nil {
-		//nolint:errorlint
-		if ins, ok := err.(*exec.ExitError); ok {
-			out := string(output)
-			exitCode := ins.ExitCode()
-			return fmt.Errorf("out: %s, exit.code: %d,err %w", out, exitCode, ErrNetplanApply)
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			return fmt.Errorf("out: %s, exit.code: %d,err %w", string(output), exitErr.ExitCode(), ErrNetplanApply)
 		}
 		return fmt.Errorf("out: %s,err:%w", string(output), ErrNetplanApply)
 	}

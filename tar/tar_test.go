@@ -25,6 +25,10 @@ func TestDirRowWithDirFunc(t *testing.T) {
 
 func TestFileWithFunc(t *testing.T) {
 	sysinfoData, err := FileWithFunc("/home/ycd/self_data/source_code/go-source/shuttle/internal/shuttle/stage/check/sysinfo", nil)
+	if err != nil {
+		t.Error(err)
+		return
+	}
 	err = os.WriteFile("/tmp/sysinfo.tar.gz", sysinfoData, 0o644)
 	if err != nil {
 		t.Error(err)

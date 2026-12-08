@@ -19,7 +19,7 @@ var DefaultMultiPrinter = MultiPrinter{
 	area:        pterm.DefaultArea,
 }
 
-//nolint:recvcheck
+//nolint:recvcheck // 对齐 pterm.LivePrinter 接口要求, 值接收者 fork 后返回指针
 type MultiPrinter struct {
 	IsActive    bool
 	Writer      io.Writer

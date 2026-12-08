@@ -33,11 +33,11 @@ func TestDocker_ContainerImageSha256(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	//sha256, err := d.ContainerImageSha256(ctx, "gitlab")
-	//if err != nil {
-	//	t.Fatal(err)
-	//}
-	//fmt.Println(sha256)
+	// sha256, err := d.ContainerImageSha256(ctx, "gitlab")
+	// if err != nil {
+	// 	t.Fatal(err)
+	// }
+	// fmt.Println(sha256)
 
 	name, err := d.NetworkListByName(ctx, "xxx_default")
 	if err != nil {

@@ -9,7 +9,7 @@ import (
 )
 
 //
-//func TestInspect(t *testing.T) {
+// func TestInspect(t *testing.T) {
 //	sha256, err := ImageSha256("192.168.110.69/sscra/ms_traefik:1.2.3", "amd64")
 //	if err != nil {
 //		t.Fatal(err)
@@ -17,7 +17,7 @@ import (
 //	t.Log(sha256)
 //}
 //
-//func TestRegistryToRegistry(t *testing.T) {
+// func TestRegistryToRegistry(t *testing.T) {
 //	var images = []string{
 //		"alpine:latest",
 //		"nginx:latest",
@@ -34,7 +34,7 @@ import (
 //	t.Log("success")
 //}
 //
-//func TestWriteTarImage(t *testing.T) {
+// func TestWriteTarImage(t *testing.T) {
 //	// 定义要下载的镜像列表
 //
 //	startTime := time.Now()
@@ -86,6 +86,6 @@ func TestPushTarImage(t *testing.T) {
 	fmt.Printf("此次Release耗时: %s\n", time.Since(now))
 }
 
-func TestImageTag(t *testing.T) {
+func TestImageTag(_ *testing.T) {
 	fmt.Println(ImageTag("/tmp/b.tar"))
 }

@@ -36,6 +36,6 @@ func (n *NMCli) GetCNI(addresses string) (string, error) {
 	return cni, err
 }
 
-func (n *NMCli) Rollback(ctx context.Context) error {
+func (n *NMCli) Rollback(_ context.Context) error {
 	return nil
 }

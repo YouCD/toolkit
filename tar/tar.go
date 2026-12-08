@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,14 +28,12 @@ type Progress struct {
 //	@param dest
 //	@param progressChan
 //	@return error
-//
-//nolint:gocognit
 func ExtractTarZstOrGzipFile(src, dest string, progressChan chan string) error {
 	fileHandle, err := os.Open(src)
 	if err != nil {
 		return fmt.Errorf("打开文件: %s,err：%w", src, err)
 	}
-	defer fileHandle.Close()
+	defer func() { _ = fileHandle.Close() }()
 
 	var pg Progress
 	var reader io.Reader
@@ -46,7 +45,7 @@ func ExtractTarZstOrGzipFile(src, dest string, progressChan chan string) error {
 			return fmt.Errorf("读取文件: %s,err：%w", src, err)
 		}
 		reader = gzipReader
-		defer gzipReader.Close()
+		defer func() { _ = gzipReader.Close() }()
 	case ".zst":
 		zstReader, err := zstd.NewReader(fileHandle)
 		if err != nil {
@@ -74,13 +73,13 @@ func ExtractTarZstOrGzipFile(src, dest string, progressChan chan string) error {
 		case tar.TypeDir:
 			pg.DirCount++
 			pushMsg(pg, progressChan)
-			//nolint:gosec
+			//nolint:gosec // 恢复 tar 条目自带的目录权限, 业务要求
 			err := os.MkdirAll(target, os.FileMode(header.Mode))
 			if err != nil {
 				return fmt.Errorf("创建文件夹失败: %s,err：%w", target, err)
 			}
 			// 强制设置权限（覆盖原有的）
-			//nolint:gosec
+			//nolint:gosec // 恢复 tar 条目自带的目录权限, 业务要求
 			err = os.Chmod(target, os.FileMode(header.Mode))
 			if err != nil {
 				return fmt.Errorf("修改文件权限失败: %s,err：%w", target, err)
@@ -94,17 +93,17 @@ func ExtractTarZstOrGzipFile(src, dest string, progressChan chan string) error {
 		case tar.TypeReg:
 			pg.FileCount++
 			pushMsg(pg, progressChan)
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { // #nosec G301 // 业务要求: 目录权限必须为 0755
 				return fmt.Errorf("创建父目录失败: %s,err：%w", filepath.Dir(target), err)
 			}
-			//nolint:gosec
+			//nolint:gosec // 恢复 tar 条目自带的文件权限, 业务要求
 			writeFile, err := os.OpenFile(target, os.O_CREATE|os.O_RDWR, os.FileMode(header.Mode))
 			if err != nil {
 				return fmt.Errorf("创建文件失败: %s,err：%w", target, err)
 			}
 
 			// 强制修改文件权限
-			//nolint:gosec
+			//nolint:gosec // 恢复 tar 条目自带的文件权限, 业务要求
 			err = writeFile.Chmod(os.FileMode(header.Mode))
 			if err != nil {
 				return fmt.Errorf("修改文件权限失败: %s,err：%w", target, err)
@@ -114,12 +113,14 @@ func ExtractTarZstOrGzipFile(src, dest string, progressChan chan string) error {
 			if err != nil {
 				return fmt.Errorf("修改文件所有者失败: %s,err：%w", target, err)
 			}
-			//nolint:gosec
+			//nolint:gosec // 仅将 tar 流数据写入已创建文件, 无命令/网络操作
 			_, err = io.Copy(writeFile, tarReader)
 			if err != nil {
 				return fmt.Errorf("写入文件失败: %s,err：%w", target, err)
 			}
-			writeFile.Close()
+			if err = writeFile.Close(); err != nil { // 写路径: Close 错误必须显式处理
+				return fmt.Errorf("关闭文件失败: %s,err：%w", target, err)
+			}
 		// 其他类型 没有处理
 		default:
 		}
@@ -146,16 +147,17 @@ func Dir(src, dst string) error {
 		return err
 	}
 
-	fileHandle, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY, 0o755)
+	fileHandle, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY, 0o755) // #nosec G302 // 业务要求: 压缩包权限必须为 0755
 	if err != nil {
 		return fmt.Errorf("打开文件失败: %s,err：%w", dst, err)
 	}
 
-	defer fileHandle.Close()
-
-	_, err = fileHandle.Write(data)
-	if err != nil {
+	if _, err = fileHandle.Write(data); err != nil {
+		_ = fileHandle.Close()
 		return fmt.Errorf("写入文件失败: %s,err：%w", dst, err)
+	}
+	if err = fileHandle.Close(); err != nil { // 写路径: Close 错误必须显式处理
+		return fmt.Errorf("关闭文件失败: %s,err：%w", dst, err)
 	}
 	return nil
 }
@@ -173,36 +175,49 @@ func GzOrZstFileWithDirFunc(src, dst string, dirFunc dirFunc) error {
 		return nil
 	}
 	// 创建文件
-	fileHandle, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY, 0o644)
+	fileHandle, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY, 0o644) // #nosec G302 // 业务要求: 压缩包权限必须为 0644
 	if err != nil {
 		return fmt.Errorf("打开文件失败: %s,err：%w", dst, err)
 	}
-	defer fileHandle.Close()
 
 	// 添加 gzip 压缩，
 	var writer io.Writer
+	var closer io.Closer
 	switch strings.ToLower(filepath.Ext(dst)) {
 	case ".gz":
 		gzipWriter := gzip.NewWriter(fileHandle)
 		writer = gzipWriter
-		defer gzipWriter.Close()
+		closer = gzipWriter
 	case ".zst":
-		zstReader, err := zstd.NewWriter(fileHandle)
+		zstWriter, err := zstd.NewWriter(fileHandle)
 		if err != nil {
+			_ = fileHandle.Close()
 			return fmt.Errorf("读取文件: %s,err：%w", src, err)
 		}
-		writer = zstReader
-		defer zstReader.Close()
+		writer = zstWriter
+		closer = zstWriter
 	}
 
 	// 创建 tar 包
 	tw := tar.NewWriter(writer)
-	defer tw.Close()
 	err = tarDirHandler(src, dirFunc, tw)
 	if err != nil {
+		_ = tw.Close()
+		_ = closer.Close()
+		_ = fileHandle.Close()
 		return fmt.Errorf("打包失败: %s,err：%w", dst, err)
 	}
 
+	// 写路径: 依次检查 Close 错误(tar/gzip 的 Close 会冲刷缓冲区, 可能报错)
+	if err = tw.Close(); err != nil {
+		return fmt.Errorf("关闭tar文件: %s,err：%w", dst, err)
+	}
+	if err = closer.Close(); err != nil {
+		return fmt.Errorf("关闭压缩流: %s,err：%w", dst, err)
+	}
+	if err = fileHandle.Close(); err != nil {
+		return fmt.Errorf("关闭文件: %s,err：%w", dst, err)
+	}
 	return nil
 }
 
@@ -223,21 +238,7 @@ func DirRow(src string) ([]byte, error) {
 //	@return []byte
 //	@return error
 func tarDir(src string) ([]byte, error) {
-	// 创建文件
-	data := &bytes.Buffer{}
-
-	// 添加 gzip 压缩，
-	gw := gzip.NewWriter(data)
-	defer gw.Close()
-	// 创建 tar 包
-	tw := tar.NewWriter(gw)
-	defer tw.Close()
-	err := tarDirHandler(src, nil, tw)
-	if err != nil {
-		return nil, err
-	}
-
-	return data.Bytes(), nil
+	return tarDirWithFunc(src, nil)
 }
 
 // dirFunc 自定义
@@ -284,11 +285,29 @@ func tarDirWithFunc(src string, dirFunc dirFunc) ([]byte, error) {
 	return data.Bytes(), nil
 }
 
-//nolint:wrapcheck
+//nolint:wrapcheck // 直接返回 fs.WalkDir 的原始错误, 回调内部已逐处包装
 func tarDirHandler(src string, dirFunc dirFunc, tw *tar.Writer) error {
-	return filepath.Walk(src, func(fileName string, fi os.FileInfo, err error) error {
+	// os.Root 限定在 src 内解析路径, 避免符号链接 TOCTOU 竞态(G122)
+	root, err := os.OpenRoot(src)
+	if err != nil {
+		return fmt.Errorf("打开目录: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+
+	return fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return fmt.Errorf("递归文件夹%s,err: %w", src, err)
+		}
+		fi, infoErr := d.Info()
+		if infoErr != nil {
+			return fmt.Errorf("文件信息: %w", infoErr)
+		}
+		// 保持原有行为: dirFunc 为空时 tar 条目名为绝对路径
+		var fileName string
+		if name == "." {
+			fileName = src
+		} else {
+			fileName = src + string(os.PathSeparator) + name
 		}
 		hdr, filepathErr := tar.FileInfoHeader(fi, "")
 		if filepathErr != nil {
@@ -312,7 +331,7 @@ func tarDirHandler(src string, dirFunc dirFunc, tw *tar.Writer) error {
 			return nil
 		}
 		// 打开文件
-		fr, openErr := os.Open(fileName)
+		fr, openErr := root.Open(name)
 		if openErr != nil {
 			return fmt.Errorf("打开文件: %w", openErr)
 		}

@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path"
 	"strings"
 	"time"
@@ -89,11 +90,8 @@ func (d *Docker) defaultLabel(projectName string, p *types2.Project, otherLabel 
 			api.WorkingDirLabel:  path.Dir(yamlFiles[0]),
 			api.ConfigFilesLabel: strings.Join(yamlFiles, ","),
 		}
-		if otherLabel != nil {
-			for k, v := range otherLabel {
-				label[k] = v
-			}
-		}
+		// maps.Copy 对 nil 源 map 是安全的 no-op, 无需再判空
+		maps.Copy(label, otherLabel)
 		serviceConfig := p.Services[index]
 		serviceConfig.CustomLabels = label
 		p.Services[index] = serviceConfig
@@ -234,7 +232,7 @@ func ComposeYamlRead(ctx context.Context, file string, envFiles ...string) (*typ
 	if err != nil {
 		return nil, fmt.Errorf("NewProjectOptions() err:%w", err)
 	}
-	//nolint:wrapcheck
+	//nolint:wrapcheck // 直接透传 compose-go 的 LoadProject 错误, 上层已统一包装
 	return opts.LoadProject(ctx)
 }
 
